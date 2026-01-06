@@ -150,12 +150,27 @@
                 {% if riwayat %}
                 <div class="table-responsive">
                     <table class="table table-hover align-middle" id="historyTable">
-                        <thead class="bg-light"><tr><th>Tanggal</th><th>Pasien</th><th>Usia</th><th>Hasil Diagnosa</th><th>Akurasi</th><th>Aksi</th></tr></thead>
+                        <thead class="bg-light"><tr><th>Tanggal</th><th>Pasien</th><th>Usia</th><th>Hasil Diagnosa</th><th>Tingkat Risiko</th><th>Akurasi</th><th>Aksi</th></tr></thead>
                         <tbody>
                             {% for r in riwayat %}
                             <tr>
                                 <td><small class="text-muted">{{ r.tanggal }}</small></td><td class="fw-bold">{{ r.nama_pasien }}</td><td>{{ r.umur }} Thn</td>
                                 <td>{% if 'TBC' in r.hasil %}<span class="badge bg-danger rounded-pill px-3">TERINDIKASI TBC</span>{% else %}<span class="badge bg-success rounded-pill px-3">NORMAL</span>{% endif %}</td>
+                                <td>
+                                    {% if r.risk_level %}
+                                        {% if 'SANGAT TINGGI' in r.risk_level %}
+                                            <span class="badge bg-danger">{{ r.risk_level }}</span>
+                                        {% elif 'TINGGI' in r.risk_level %}
+                                            <span class="badge bg-warning">{{ r.risk_level }}</span>
+                                        {% elif 'SEDANG' in r.risk_level %}
+                                            <span class="badge bg-info">{{ r.risk_level }}</span>
+                                        {% else %}
+                                            <span class="badge bg-success">{{ r.risk_level }}</span>
+                                        {% endif %}
+                                    {% else %}
+                                        <span class="text-muted small">-</span>
+                                    {% endif %}
+                                </td>
                                 <td>{{ r.confidence }}</td>
                                 <td><a href="/delete_history/{{ r.id }}" class="btn btn-sm btn-light text-danger" onclick="return confirm('Hapus data ini?')"><i class="fas fa-trash"></i></a></td>
                             </tr>
