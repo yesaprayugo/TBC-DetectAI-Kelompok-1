@@ -46,6 +46,9 @@ class Riwayat(db.Model):
     hasil = db.Column(db.String(50), nullable=False)
     confidence = db.Column(db.String(20), nullable=False)
     gambar = db.Column(db.String(200), nullable=False)
+    risk_level = db.Column(db.String(20), nullable=True)
+    recommendation = db.Column(db.Text, nullable=True)
+    medical_notes = db.Column(db.Text, nullable=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
 
 with app.app_context():
@@ -138,31 +141,108 @@ def save_gradcam(img_path, heatmap, output_path, alpha=0.4):
     superimposed_img = image.array_to_img(superimposed_img)
     superimposed_img.save(output_path)
 
-def create_pdf_report(nama, umur, hasil, conf, img_orig, img_heat):
+def get_risk_level_and_details(score):
+    """Generate risk level, recommendations, and medical notes based on AI score"""
+    if score > 0.8:
+        risk_level = "SANGAT TINGGI"
+        recommendation = "SEGERA konsultasi dengan dokter spesialis paru (Pulmonologis). Pemeriksaan lanjutan diperlukan: CT scan, tes Mantoux, dan pemeriksaan dahak."
+        medical_notes = "Citra radiografi menunjukkan indikasi kuat kelainan paru-paru yang konsisten dengan tuberkulosis. Risiko penularan tinggi jika positif TBC."
+    elif score > 0.6:
+        risk_level = "TINGGI"
+        recommendation = "Segera buat janji temu dengan dokter paru dalam 1-2 hari kerja. Lakukan pemeriksaan laboratorium tambahan (tes tuberkulin, sputum smear microscopy)."
+        medical_notes = "Citra menunjukkan temuan yang mencurigakan TBC. Diperlukan konfirmasi medis lebih lanjut untuk diagnosis yang akurat."
+    elif score > 0.5:
+        risk_level = "SEDANG"
+        recommendation = "Konsultasikan hasil dengan dokter untuk evaluasi klinis lebih lanjut. Pertimbangkan pemeriksaan diagnostik tambahan."
+        medical_notes = "Temuan borderline. Gejala klinis pasien dan pemeriksaan fisik sangat penting untuk diagnosis final."
+    else:
+        risk_level = "RENDAH"
+        recommendation = "Hasil normal. Tidak ada bukti radiologis tuberkulosis. Namun, tetap ikuti protokol kesehatan standar untuk pencegahan."
+        medical_notes = "Citra paru-paru menunjukkan hasil normal. Tidak ada kelainan yang terdeteksi oleh sistem AI."
+    
+    return risk_level, recommendation, medical_notes
+
+def create_pdf_report(nama, umur, hasil, conf, img_orig, img_heat, risk_level, recommendation, medical_notes):
+    """Create a detailed medical PDF report"""
     pdf = FPDF()
     pdf.add_page()
-    pdf.set_font("Arial", 'B', 16)
-    pdf.cell(0, 10, 'MEDICAL AI REPORT', 0, 1, 'C')
-    pdf.set_font("Arial", 'I', 10)
-    pdf.cell(0, 10, 'Sistem Deteksi Tuberkulosis Digital', 0, 1, 'C')
-    pdf.line(10, 30, 200, 30)
-    pdf.ln(10)
-    pdf.set_font("Arial", size=12)
-    pdf.cell(0, 10, f"Pasien: {nama} ({umur} Tahun)", ln=True)
-    pdf.cell(0, 10, f"Tanggal: {datetime.now().strftime('%d-%m-%Y %H:%M')}", ln=True)
-    pdf.ln(10)
-    pdf.image(img_orig, x=20, y=70, w=70)
-    pdf.image(img_heat, x=110, y=70, w=70)
-    pdf.set_xy(10, 150)
-    pdf.set_font("Arial", 'B', 14)
-    if "TERINDIKASI" in hasil:
-        pdf.set_text_color(220, 50, 50)
-    else:
-        pdf.set_text_color(50, 200, 50)
-    pdf.cell(0, 10, f"HASIL: {hasil}", ln=True)
+    
+    # Header
+    pdf.set_font("Arial", 'B', 18)
+    pdf.cell(0, 12, 'LAPORAN HASIL ANALISIS RADIOGRAFI PARU', 0, 1, 'C')
+    pdf.set_font("Arial", 'I', 9)
+    pdf.cell(0, 8, 'Sistem Diagnosa Berbasis AI - Deteksi Tuberkulosis Paru', 0, 1, 'C')
+    pdf.line(10, 28, 200, 28)
+    pdf.ln(5)
+    
+    # Patient Information
+    pdf.set_font("Arial", 'B', 11)
+    pdf.cell(0, 8, 'INFORMASI PASIEN', 0, 1, 'L')
+    pdf.set_font("Arial", '', 10)
+    pdf.cell(40, 7, 'Nama Pasien')
+    pdf.cell(0, 7, f': {nama}', 0, 1)
+    pdf.cell(40, 7, 'Usia')
+    pdf.cell(0, 7, f': {umur} tahun', 0, 1)
+    pdf.cell(40, 7, 'Tanggal Pemeriksaan')
+    pdf.cell(0, 7, f': {datetime.now().strftime("%d-%m-%Y %H:%M")}', 0, 1)
+    pdf.ln(3)
+    
+    # Image Section
+    pdf.set_font("Arial", 'B', 11)
+    pdf.cell(0, 8, 'CITRA RADIOGRAFI', 0, 1, 'L')
+    pdf.set_font("Arial", 'I', 8)
+    pdf.cell(60, 5, 'Citra Asli', 0, 0)
+    pdf.cell(0, 5, 'Analisis AI (Heatmap)', 0, 1)
+    pdf.image(img_orig, x=15, y=pdf.get_y(), w=50)
+    pdf.image(img_heat, x=120, y=pdf.get_y()-5, w=50)
+    pdf.ln(58)
+    pdf.ln(5)
+    
+    # Diagnosis Results
+    pdf.set_font("Arial", 'B', 11)
+    pdf.cell(0, 8, 'HASIL ANALISIS', 0, 1, 'L')
+    pdf.set_font("Arial", '', 10)
+    
+    # Diagnosis status with color indicator
+    status_text = f"Status Diagnosis: {hasil}"
+    pdf.cell(0, 7, status_text, 0, 1)
+    pdf.cell(0, 7, f"Tingkat Keyakinan: {conf}", 0, 1)
+    pdf.cell(0, 7, f"Tingkat Risiko: {risk_level}", 0, 1)
+    pdf.ln(3)
+    
+    # Medical Assessment
+    pdf.set_font("Arial", 'B', 11)
+    pdf.cell(0, 8, 'PENILAIAN MEDIS', 0, 1, 'L')
+    pdf.set_font("Arial", '', 9)
+    pdf.multi_cell(0, 5, f"Temuan: {medical_notes}")
+    pdf.ln(3)
+    
+    # Recommendations
+    pdf.set_font("Arial", 'B', 11)
+    pdf.cell(0, 8, 'REKOMENDASI TINDAK LANJUT', 0, 1, 'L')
+    pdf.set_font("Arial", '', 9)
+    pdf.multi_cell(0, 5, f"{recommendation}")
+    pdf.ln(5)
+    
+    # Important Notes
+    pdf.set_font("Arial", 'B', 10)
+    pdf.set_text_color(180, 0, 0)
+    pdf.cell(0, 7, 'PERHATIAN PENTING', 0, 1)
     pdf.set_text_color(0, 0, 0)
-    pdf.cell(0, 10, f"Akurasi Model: {conf}", ln=True)
-    filename = f"Laporan_{nama}.pdf"
+    pdf.set_font("Arial", '', 8)
+    notes = ("1. Laporan ini merupakan hasil analisis AI dan BUKAN DIAGNOSIS MEDIS FINAL\n"
+             "2. Diagnosis definitif hanya dapat diberikan oleh dokter spesialis yang berkualifikasi\n"
+             "3. Hasil ini harus diinterpretasikan bersama dengan data klinis dan pemeriksaan fisik pasien\n"
+             "4. Untuk TBC yang terindikasi, diperlukan tes konfirmasi laboratorium (Mantoux, sputum smear, atau GeneXpert)\n"
+             "5. Konsultasikan hasil ini kepada dokter atau rumah sakit terdekat untuk penanganan lebih lanjut")
+    pdf.multi_cell(0, 4, notes)
+    
+    pdf.ln(3)
+    pdf.set_font("Arial", 'I', 8)
+    pdf.set_text_color(100, 100, 100)
+    pdf.cell(0, 6, f"Laporan dibuat: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}", 0, 1, 'R')
+    
+    filename = f"Laporan_{nama}_{datetime.now().strftime('%d%m%Y_%H%M%S')}.pdf"
     filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
     pdf.output(filepath)
     return filename
@@ -261,14 +341,17 @@ def predict():
             conf = f"{(1 - score) * 100:.2f}%"
             warna = "success"
 
+        # Get risk level and detailed information
+        risk_level, recommendation, medical_notes = get_risk_level_and_details(score)
+
         # Buat Heatmap
         heatmap = make_gradcam_heatmap(img_array, model)
         heatmap_filename = "heatmap_" + filename
         heatmap_path = os.path.join(app.config['UPLOAD_FOLDER'], heatmap_filename)
         save_gradcam(filepath, heatmap, heatmap_path)
         
-        # Buat PDF
-        pdf_name = create_pdf_report(nama, umur, hasil, conf, filepath, heatmap_path)
+        # Buat PDF dengan informasi detail
+        pdf_name = create_pdf_report(nama, umur, hasil, conf, filepath, heatmap_path, risk_level, recommendation, medical_notes)
 
         # Simpan ke Database
         tgl_sekarang = datetime.now().strftime("%d-%m-%Y %H:%M")
@@ -279,12 +362,15 @@ def predict():
             hasil=hasil,
             confidence=conf,
             gambar=filename,
+            risk_level=risk_level,
+            recommendation=recommendation,
+            medical_notes=medical_notes,
             user_id=current_user.id
         )
         db.session.add(new_riwayat)
         db.session.commit()
 
-        return render_template('result.html', nama=nama, hasil=hasil, conf=conf, warna=warna, img_orig=filename, img_heat=heatmap_filename, pdf_link=pdf_name)
+        return render_template('result.html', nama=nama, hasil=hasil, conf=conf, warna=warna, img_orig=filename, img_heat=heatmap_filename, pdf_link=pdf_name, risk_level=risk_level, recommendation=recommendation, medical_notes=medical_notes)
 
 @app.route('/download/<filename>')
 def download_pdf(filename):
